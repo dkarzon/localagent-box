@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import type { Agent, AgentEvent, AgentMessage, ReviewAutofixPlan, ReviewFindingRecord } from '../../types';
 import type { JsonStore } from '../../lib/json-store';
+import { redactText } from '../../lib/redact';
 import { CodedError } from '../../types';
 import { withDerivedAgentFields } from './agent.types';
 
@@ -192,7 +193,9 @@ export function createAgentRepository(options: {
     if (index === -1) {
       return null;
     }
-    agents[index] = { ...agents[index], ...patch };
+    // Errors can carry command output; redact before they are stored and served.
+    const safePatch = typeof patch.error === 'string' ? { ...patch, error: redactText(patch.error) } : patch;
+    agents[index] = { ...agents[index], ...safePatch };
     saveAll(agents);
     return agents[index];
   }

@@ -29,10 +29,11 @@ export interface GitService {
   fetchAndCheckoutBranch: (
     targetDir: string,
     branchName: string,
+    token: string,
     options?: { shallow?: boolean },
   ) => Promise<void>;
   /** True when `origin` advertises `refs/heads/<branchName>` (ls-remote). */
-  remoteBranchExists: (targetDir: string, branchName: string) => Promise<boolean>;
+  remoteBranchExists: (targetDir: string, branchName: string, token: string) => Promise<boolean>;
   /**
    * Make `refs/remotes/origin/<branchName>` readable. A `--single-branch` clone
    * has no remote ref for another branch, so it is fetched at depth 1 when
@@ -42,6 +43,7 @@ export interface GitService {
   ensureRemoteRef: (
     targetDir: string,
     branchName: string,
+    token: string,
   ) => Promise<{ available: boolean; fetched: boolean; message?: string }>;
   getPorcelainStatus: (targetDir: string) => Promise<string>;
   /** `git diff --stat <baseRef>` (default HEAD) — deterministic working-tree change summary; '' on failure. */
@@ -52,7 +54,7 @@ export interface GitService {
   pushBranch: (
     targetDir: string,
     branchName: string,
-    params: { owner: string; name: string; token: string },
+    params: { token: string },
   ) => Promise<void>;
   getCommitDiff: (
     targetDir: string,
@@ -77,6 +79,22 @@ export interface GitService {
 
 export const RUN_START_REF = 'refs/localagent-box/start';
 
+/** Clone URL without credentials; auth is supplied per command by `buildGitAuthArgs`. */
+export function buildPlainCloneUrl(owner: string, name: string): string {
+  return `https://github.com/${owner}/${name}.git`;
+}
+
+/**
+ * Per-command auth for networked git calls (clone, fetch, ls-remote, push).
+ * Passed only on the command line, so the token is never written to
+ * `.git/config` or the remote URL where the agent could read it. The header is
+ * scoped to github.com, so other remotes (e.g. local paths in tests) ignore it.
+ */
+export function buildGitAuthArgs(token: string): string[] {
+  const basic = Buffer.from(`x-access-token:${token}`, 'utf8').toString('base64');
+  return ['-c', `http.https://github.com/.extraheader=AUTHORIZATION: basic ${basic}`];
+}
+
 type FsLike = Pick<typeof fs, 'mkdirSync' | 'existsSync' | 'rmSync'>;
 type ExecFileAsync = (
   file: string,
@@ -92,6 +110,8 @@ export function createGitService(options: {
   execFileAsync?: ExecFileAsync;
   workspaceRoot?: string;
   githubApp: GithubAppService;
+  /** Clone source for `owner/name`; defaults to `buildPlainCloneUrl`. Tests point it at a local bare repo. */
+  buildCloneUrl?: (owner: string, name: string) => string;
 }): GitService {
   const fsImpl = options.fs || fs;
   const pathImpl = options.path || path;
@@ -100,6 +120,23 @@ export function createGitService(options: {
   const execFileAsyncImpl = options.execFileAsync || promisify(execFileImpl);
   const workspaceRoot = options.workspaceRoot || '/workspace/agents';
   const githubApp = options.githubApp;
+  const buildCloneUrl = options.buildCloneUrl || buildPlainCloneUrl;
+
+  function gitEnv(): NodeJS.ProcessEnv {
+    return { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1' };
+  }
+
+  /** Every git spawn goes through here so the environment is consistent. */
+  function runGit(
+    args: readonly string[],
+    opts: { cwd?: string; timeout?: number } = {},
+  ): Promise<{ stdout: string; stderr: string }> {
+    return execFileAsyncImpl('git', args, {
+      ...(opts.cwd !== undefined ? { cwd: opts.cwd } : {}),
+      timeout: opts.timeout ?? 60000,
+      env: gitEnv(),
+    });
+  }
 
   function applyGitConfig(config: AppConfig): void {
     if (config.gitUserName) {
@@ -126,20 +163,14 @@ export function createGitService(options: {
     token: string;
     fullHistory?: boolean;
   }): Promise<void> {
-    const cloneUrl = githubApp.buildAuthenticatedCloneUrl(owner, name, token);
-    const args = ['clone', '--branch', branch, cloneUrl, targetDir];
+    const cloneArgs = ['clone', '--branch', branch, buildCloneUrl(owner, name), targetDir];
     if (!fullHistory) {
-      args.splice(1, 0, '--depth', '1', '--single-branch');
+      cloneArgs.splice(1, 0, '--depth', '1', '--single-branch');
     }
+    const args = [...buildGitAuthArgs(token), ...cloneArgs];
 
     try {
-      await execFileAsyncImpl('git', args, {
-        timeout: CLONE_TIMEOUT_MS,
-        env: {
-          ...process.env,
-          GIT_TERMINAL_PROMPT: '0',
-        },
-      });
+      await runGit(args, { timeout: CLONE_TIMEOUT_MS });
     } catch (err) {
       const execErr = err as { stderr?: string; message?: string };
       const message = githubApp.redactSecrets(
@@ -181,14 +212,7 @@ export function createGitService(options: {
 
   async function createBranch(targetDir: string, branchName: string): Promise<void> {
     try {
-      await execFileAsyncImpl('git', ['checkout', '-b', branchName], {
-        cwd: targetDir,
-        timeout: 60000,
-        env: {
-          ...process.env,
-          GIT_TERMINAL_PROMPT: '0',
-        },
-      });
+      await runGit(['checkout', '-b', branchName], { cwd: targetDir, timeout: 60000 });
     } catch (err) {
       const execErr = err as { stderr?: string; message?: string };
       const message = githubApp.redactSecrets(
@@ -201,31 +225,16 @@ export function createGitService(options: {
   async function fetchAndCheckoutBranch(
     targetDir: string,
     branchName: string,
+    token: string,
     options?: { shallow?: boolean },
   ): Promise<void> {
-    const gitEnv = {
-      ...process.env,
-      GIT_TERMINAL_PROMPT: '0',
-    };
-    const fetchArgs = ['fetch', 'origin', `${branchName}:refs/heads/${branchName}`];
+    const fetchArgs = [...buildGitAuthArgs(token), 'fetch', 'origin', `${branchName}:refs/heads/${branchName}`];
     if (options?.shallow !== false) {
       fetchArgs.push('--depth', '1');
     }
     try {
-      await execFileAsyncImpl(
-        'git',
-        fetchArgs,
-        {
-          cwd: targetDir,
-          timeout: CLONE_TIMEOUT_MS,
-          env: gitEnv,
-        },
-      );
-      await execFileAsyncImpl('git', ['checkout', branchName], {
-        cwd: targetDir,
-        timeout: 60000,
-        env: gitEnv,
-      });
+      await runGit(fetchArgs, { cwd: targetDir, timeout: CLONE_TIMEOUT_MS });
+      await runGit(['checkout', branchName], { cwd: targetDir, timeout: 60000 });
     } catch (err) {
       const execErr = err as { stderr?: string; message?: string };
       const message = githubApp.redactSecrets(
@@ -235,19 +244,15 @@ export function createGitService(options: {
     }
   }
 
-  async function remoteBranchExists(targetDir: string, branchName: string): Promise<boolean> {
+  async function remoteBranchExists(
+    targetDir: string,
+    branchName: string,
+    token: string,
+  ): Promise<boolean> {
     try {
-      const { stdout } = await execFileAsyncImpl(
-        'git',
-        ['ls-remote', '--heads', 'origin', branchName],
-        {
-          cwd: targetDir,
-          timeout: CLONE_TIMEOUT_MS,
-          env: {
-            ...process.env,
-            GIT_TERMINAL_PROMPT: '0',
-          },
-        },
+      const { stdout } = await runGit(
+        [...buildGitAuthArgs(token), 'ls-remote', '--heads', 'origin', branchName],
+        { cwd: targetDir, timeout: CLONE_TIMEOUT_MS },
       );
       return stdout.trim().length > 0;
     } catch (err) {
@@ -259,15 +264,13 @@ export function createGitService(options: {
     }
   }
 
-  async function ensureRemoteRef(targetDir: string, branchName: string) {
+  async function ensureRemoteRef(targetDir: string, branchName: string, token: string) {
     const ref = `refs/remotes/origin/${branchName}`;
-    const env = gitEnv();
 
     try {
-      await execFileAsyncImpl('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], {
+      await runGit(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], {
         cwd: targetDir,
         timeout: 60000,
-        env,
       });
       return { available: true, fetched: false };
     } catch {
@@ -275,11 +278,10 @@ export function createGitService(options: {
     }
 
     try {
-      await execFileAsyncImpl('git', ['fetch', '--depth', '1', 'origin', `${branchName}:${ref}`], {
-        cwd: targetDir,
-        timeout: CLONE_TIMEOUT_MS,
-        env,
-      });
+      await runGit(
+        [...buildGitAuthArgs(token), 'fetch', '--depth', '1', 'origin', `${branchName}:${ref}`],
+        { cwd: targetDir, timeout: CLONE_TIMEOUT_MS },
+      );
       return { available: true, fetched: true };
     } catch (err) {
       const execErr = err as { stderr?: string; message?: string };
@@ -291,27 +293,13 @@ export function createGitService(options: {
   }
 
   async function getPorcelainStatus(targetDir: string): Promise<string> {
-    const { stdout } = await execFileAsyncImpl('git', ['status', '--porcelain'], {
-      cwd: targetDir,
-      timeout: 60000,
-      env: {
-        ...process.env,
-        GIT_TERMINAL_PROMPT: '0',
-      },
-    });
+    const { stdout } = await runGit(['status', '--porcelain'], { cwd: targetDir, timeout: 60000 });
     return stdout.trimEnd();
   }
 
   async function getDiffStat(targetDir: string, baseRef = 'HEAD'): Promise<string> {
     try {
-      const { stdout } = await execFileAsyncImpl('git', ['diff', '--stat', baseRef], {
-        cwd: targetDir,
-        timeout: 60000,
-        env: {
-          ...process.env,
-          GIT_TERMINAL_PROMPT: '0',
-        },
-      });
+      const { stdout } = await runGit(['diff', '--stat', baseRef], { cwd: targetDir, timeout: 60000 });
       return stdout.trimEnd();
     } catch {
       return '';
@@ -378,30 +366,9 @@ export function createGitService(options: {
 
   async function commitAll(targetDir: string, message: string): Promise<string> {
     try {
-      await execFileAsyncImpl('git', ['add', '-A'], {
-        cwd: targetDir,
-        timeout: 120000,
-        env: {
-          ...process.env,
-          GIT_TERMINAL_PROMPT: '0',
-        },
-      });
-      await execFileAsyncImpl('git', ['commit', '-m', message], {
-        cwd: targetDir,
-        timeout: 120000,
-        env: {
-          ...process.env,
-          GIT_TERMINAL_PROMPT: '0',
-        },
-      });
-      const { stdout } = await execFileAsyncImpl('git', ['rev-parse', 'HEAD'], {
-        cwd: targetDir,
-        timeout: 60000,
-        env: {
-          ...process.env,
-          GIT_TERMINAL_PROMPT: '0',
-        },
-      });
+      await runGit(['add', '-A'], { cwd: targetDir, timeout: 120000 });
+      await runGit(['commit', '-m', message], { cwd: targetDir, timeout: 120000 });
+      const { stdout } = await runGit(['rev-parse', 'HEAD'], { cwd: targetDir, timeout: 60000 });
       return stdout.trim();
     } catch (err) {
       const execErr = err as { stderr?: string; message?: string };
@@ -412,25 +379,13 @@ export function createGitService(options: {
     }
   }
 
-  function gitEnv(): NodeJS.ProcessEnv {
-    return { ...process.env, GIT_TERMINAL_PROMPT: '0' };
-  }
-
   async function markRunStart(targetDir: string): Promise<void> {
-    await execFileAsyncImpl('git', ['update-ref', RUN_START_REF, 'HEAD'], {
-      cwd: targetDir,
-      timeout: 60000,
-      env: gitEnv(),
-    });
+    await runGit(['update-ref', RUN_START_REF, 'HEAD'], { cwd: targetDir, timeout: 60000 });
   }
 
   async function getHeadSha(targetDir: string): Promise<string | null> {
     try {
-      const { stdout } = await execFileAsyncImpl('git', ['rev-parse', 'HEAD'], {
-        cwd: targetDir,
-        timeout: 60000,
-        env: gitEnv(),
-      });
+      const { stdout } = await runGit(['rev-parse', 'HEAD'], { cwd: targetDir, timeout: 60000 });
       return stdout.trim() || null;
     } catch {
       return null;
@@ -441,20 +396,12 @@ export function createGitService(options: {
     targetDir: string,
   ): Promise<{ commits: number; filesChanged: number } | null> {
     try {
-      const { stdout: count } = await execFileAsyncImpl(
-        'git',
-        ['rev-list', '--count', `${RUN_START_REF}..HEAD`],
-        { cwd: targetDir, timeout: 60000, env: gitEnv() },
-      );
+      const { stdout: count } = await runGit(['rev-list', '--count', `${RUN_START_REF}..HEAD`], { cwd: targetDir, timeout: 60000 });
       const commits = Number.parseInt(count.trim(), 10) || 0;
       if (commits === 0) {
         return { commits: 0, filesChanged: 0 };
       }
-      const { stdout: names } = await execFileAsyncImpl(
-        'git',
-        ['diff', '--name-only', RUN_START_REF, 'HEAD'],
-        { cwd: targetDir, timeout: 60000, env: gitEnv() },
-      );
+      const { stdout: names } = await runGit(['diff', '--name-only', RUN_START_REF, 'HEAD'], { cwd: targetDir, timeout: 60000 });
       const filesChanged = names
         .split('\n')
         .filter((line) => line.trim()).length;
@@ -467,25 +414,12 @@ export function createGitService(options: {
   async function pushBranch(
     targetDir: string,
     branchName: string,
-    { owner, name, token }: { owner: string; name: string; token: string },
+    { token }: { token: string },
   ): Promise<void> {
-    const remoteUrl = githubApp.buildAuthenticatedCloneUrl(owner, name, token);
     try {
-      await execFileAsyncImpl('git', ['remote', 'set-url', 'origin', remoteUrl], {
-        cwd: targetDir,
-        timeout: 60000,
-        env: {
-          ...process.env,
-          GIT_TERMINAL_PROMPT: '0',
-        },
-      });
-      await execFileAsyncImpl('git', ['push', '-u', 'origin', branchName], {
+      await runGit([...buildGitAuthArgs(token), 'push', '-u', 'origin', branchName], {
         cwd: targetDir,
         timeout: CLONE_TIMEOUT_MS,
-        env: {
-          ...process.env,
-          GIT_TERMINAL_PROMPT: '0',
-        },
       });
     } catch (err) {
       const execErr = err as { stderr?: string; message?: string };
@@ -500,23 +434,11 @@ export function createGitService(options: {
     options: { maxPatchChars?: number } = {},
   ): Promise<{ stat: string; patch: string } | null> {
     const maxPatchChars = options.maxPatchChars ?? 12_000;
-    const gitEnv = {
-      ...process.env,
-      GIT_TERMINAL_PROMPT: '0',
-    };
 
     try {
       const [{ stdout: stat }, { stdout: patchRaw }] = await Promise.all([
-        execFileAsyncImpl('git', ['show', '--stat', '--format=', commitSha], {
-          cwd: targetDir,
-          timeout: 60_000,
-          env: gitEnv,
-        }),
-        execFileAsyncImpl('git', ['show', commitSha, '--no-color', '-U3'], {
-          cwd: targetDir,
-          timeout: 60_000,
-          env: gitEnv,
-        }),
+        runGit(['show', '--stat', '--format=', commitSha], { cwd: targetDir, timeout: 60_000 }),
+        runGit(['show', commitSha, '--no-color', '-U3'], { cwd: targetDir, timeout: 60_000 }),
       ]);
 
       let patch = patchRaw.trimEnd();

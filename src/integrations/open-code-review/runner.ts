@@ -96,7 +96,38 @@ export function writeOcrConfig(config: AppConfig, workspaceDir: string): void {
 
   const ocrDir = path.join(workspaceDir, '.ocr');
   fs.mkdirSync(ocrDir, { recursive: true });
+  excludeOcrDirFromGit(workspaceDir);
   fs.writeFileSync(getOcrConfigPath(workspaceDir), JSON.stringify(ocrCfg, null, 2), 'utf8');
+}
+
+/** `.ocr/` holds the provider token; keep it out of `git add -A` even if cleanup is missed. */
+function excludeOcrDirFromGit(workspaceDir: string): void {
+  const infoDir = path.join(workspaceDir, '.git', 'info');
+  if (!fs.existsSync(path.join(workspaceDir, '.git'))) {
+    return;
+  }
+  const excludePath = path.join(infoDir, 'exclude');
+  let existing = '';
+  try {
+    existing = fs.readFileSync(excludePath, 'utf8');
+  } catch {
+    existing = '';
+  }
+  if (existing.split(/\r?\n/).includes('.ocr/')) {
+    return;
+  }
+  fs.mkdirSync(infoDir, { recursive: true });
+  const prefix = existing.length > 0 && !existing.endsWith('\n') ? '\n' : '';
+  fs.appendFileSync(excludePath, `${prefix}.ocr/\n`, 'utf8');
+}
+
+/** Removes the workspace OCR config (it contains the provider token). Never throws. */
+export function removeOcrConfig(workspaceDir: string): void {
+  try {
+    fs.rmSync(getOcrConfigPath(workspaceDir), { force: true });
+  } catch {
+    // best effort
+  }
 }
 
 export type OcrReviewResult = OcrReviewEnvelope;

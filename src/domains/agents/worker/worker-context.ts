@@ -4,6 +4,7 @@ import { createConfigStore } from '../../../services/config-store';
 import { createGithubAppService } from '../../../services/github-app';
 import { createGitService } from '../../../services/git-service';
 import { createJsonStore } from '../../../lib/json-store';
+import { registerAppSecrets } from '../../../lib/register-app-secrets';
 import type { Agent, AgentJob, AppConfig, Repo } from '../../../types';
 import type { JsonStore } from '../../../lib/json-store';
 import type { GitService } from '../../../services/git-service';
@@ -34,6 +35,7 @@ export async function createWorkerContext(job: AgentJob): Promise<WorkerContext>
   // Operator env overrides for bootstrap (P2-T4): `config.json` rarely exists
   // in a worker sandbox, so these keys must be hydrated from the server env.
   const serverEnv = getServerEnv();
+  registerAppSecrets(serverEnv, config);
   if (typeof config.bootstrapAutoDetect !== 'boolean' && serverEnv.bootstrapAutoDetect) {
     config.bootstrapAutoDetect = true;
   }

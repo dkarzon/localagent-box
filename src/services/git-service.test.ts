@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { GithubAppService } from './github-app';
-import { createGitService } from './git-service';
+import { buildGitAuthArgs, buildPlainCloneUrl, createGitService } from './git-service';
 
 const stubGithubApp: GithubAppService = {
   assertConfigured: () => {},
@@ -13,7 +13,6 @@ const stubGithubApp: GithubAppService = {
     gitUserConfigured: false,
   }),
   getInstallationToken: async () => '',
-  buildAuthenticatedCloneUrl: () => '',
   createPullRequest: async () => {
     throw new Error('not implemented');
   },
@@ -110,10 +109,10 @@ describe('remoteBranchExists', () => {
       },
     });
 
-    assert.equal(await gitService.remoteBranchExists('/workspace/agent', 'feature/project'), true);
+    assert.equal(await gitService.remoteBranchExists('/workspace/agent', 'feature/project', 'tok'), true);
     assert.deepEqual(calls[0], {
       file: 'git',
-      args: ['ls-remote', '--heads', 'origin', 'feature/project'],
+      args: [...buildGitAuthArgs('tok'), 'ls-remote', '--heads', 'origin', 'feature/project'],
       cwd: '/workspace/agent',
     });
   });
@@ -123,6 +122,88 @@ describe('remoteBranchExists', () => {
       githubApp: stubGithubApp,
       execFileAsync: async () => ({ stdout: '', stderr: '' }),
     });
-    assert.equal(await gitService.remoteBranchExists('/workspace/agent', 'feature/missing'), false);
+    assert.equal(await gitService.remoteBranchExists('/workspace/agent', 'feature/missing', 'tok'), false);
+  });
+});
+
+describe('buildGitAuthArgs', () => {
+  it('scopes a basic auth header to github.com', () => {
+    const basic = Buffer.from('x-access-token:ghs_secret', 'utf8').toString('base64');
+    assert.deepEqual(buildGitAuthArgs('ghs_secret'), [
+      '-c',
+      `http.https://github.com/.extraheader=AUTHORIZATION: basic ${basic}`,
+    ]);
+  });
+
+  it('builds a clone URL without credentials', () => {
+    assert.equal(buildPlainCloneUrl('acme', 'demo'), 'https://github.com/acme/demo.git');
+  });
+});
+
+describe('networked git calls carry per-command auth', () => {
+  function recordingService(stdout = '') {
+    const calls: { args: readonly string[]; env?: NodeJS.ProcessEnv }[] = [];
+    const gitService = createGitService({
+      githubApp: stubGithubApp,
+      execFileAsync: async (_file, args, options) => {
+        calls.push({ args, env: options.env });
+        return { stdout, stderr: '' };
+      },
+    });
+    return { calls, gitService };
+  }
+
+  const auth = buildGitAuthArgs('tok');
+  const startsWithAuth = (args: readonly string[]) =>
+    assert.deepEqual(args.slice(0, auth.length), auth);
+
+  it('clone uses the plain URL and auth args', async () => {
+    const { calls, gitService } = recordingService();
+    await gitService.shallowClone({
+      owner: 'acme',
+      name: 'demo',
+      branch: 'main',
+      targetDir: '/ws',
+      token: 'tok',
+    });
+    startsWithAuth(calls[0].args);
+    assert.ok(calls[0].args.includes('clone'));
+    assert.ok(calls[0].args.includes('https://github.com/acme/demo.git'));
+    assert.ok(!calls[0].args.some((a) => a.includes('x-access-token:tok')));
+    assert.equal(calls[0].env?.GIT_TERMINAL_PROMPT, '0');
+    assert.equal(calls[0].env?.GIT_CONFIG_NOSYSTEM, '1');
+  });
+
+  it('fetch uses auth args', async () => {
+    const { calls, gitService } = recordingService();
+    await gitService.fetchAndCheckoutBranch('/ws', 'feature', 'tok');
+    startsWithAuth(calls[0].args);
+    assert.equal(calls[0].args[auth.length], 'fetch');
+  });
+
+  it('ensureRemoteRef fetch uses auth args', async () => {
+    const calls: (readonly string[])[] = [];
+    const gitService = createGitService({
+      githubApp: stubGithubApp,
+      execFileAsync: async (_file, args) => {
+        calls.push(args);
+        if (args[0] === 'rev-parse') {
+          throw new Error('missing');
+        }
+        return { stdout: '', stderr: '' };
+      },
+    });
+    const result = await gitService.ensureRemoteRef('/ws', 'main', 'tok');
+    assert.equal(result.fetched, true);
+    startsWithAuth(calls[1]);
+    assert.equal(calls[1][auth.length], 'fetch');
+  });
+
+  it('push uses auth args and never rewrites the remote URL', async () => {
+    const { calls, gitService } = recordingService();
+    await gitService.pushBranch('/ws', 'feature', { token: 'tok' });
+    assert.equal(calls.length, 1);
+    startsWithAuth(calls[0].args);
+    assert.deepEqual(calls[0].args.slice(auth.length), ['push', '-u', 'origin', 'feature']);
   });
 });

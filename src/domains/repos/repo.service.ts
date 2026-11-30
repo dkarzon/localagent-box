@@ -48,10 +48,6 @@ export interface RepoService {
     repoId: string,
     branch?: unknown,
   ) => Promise<VerifyRepoResponse>;
-  resolveAuthenticatedCloneUrl: (
-    config: AppConfig,
-    repoId: string,
-  ) => Promise<{ repo: Repo; cloneUrl: string }>;
   cloneToWorkspace: (
     config: AppConfig,
     repoId: string,
@@ -141,15 +137,6 @@ export function createRepoService({
       repository.updateVerifyStatus(repoId, 'error', err instanceof Error ? err.message : String(err));
       throw err;
     }
-  }
-
-  async function resolveAuthenticatedCloneUrl(config: AppConfig, repoId: string) {
-    const repo = getRepo(repoId);
-    const token = await githubApp.getInstallationToken(config);
-    return {
-      repo,
-      cloneUrl: githubApp.buildAuthenticatedCloneUrl(repo.owner, repo.name, token),
-    };
   }
 
   async function cloneToWorkspace(
@@ -268,7 +255,6 @@ export function createRepoService({
     },
     deleteRepo,
     verifyRepo,
-    resolveAuthenticatedCloneUrl,
     cloneToWorkspace,
     validateRepoId,
   };

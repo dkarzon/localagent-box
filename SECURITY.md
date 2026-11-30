@@ -65,7 +65,10 @@ The HTTP layer does not set `Content-Security-Policy`, `X-Frame-Options`, or sim
 - Mutating API routes require an exact `Authorization: Bearer <token>` match.
 - Startup fails outright if `NODE_ENV=production` and `API_TOKEN` is still the default (see caveat above about Docker not setting `NODE_ENV`).
 - The GitHub App private key is redacted (`***`) in all API responses; only a `hasGithubAppPrivateKey` boolean is exposed.
-- Error paths run output through a `redactSecrets` helper (e.g. masking `x-access-token:***@` in authenticated clone URLs) before logging.
+- The GitHub installation token is never stored in the workspace: clones use a plain `https://github.com/...` URL, and clone/fetch/ls-remote/push pass the token per command as a github.com-scoped `http.extraheader` (`-c` on the command line, not written to `.git/config`).
+- `opencode serve` (and so the agent's shell) starts with a scrubbed environment: `API_TOKEN`, `GITHUB_APP_*`, provider keys and any variable ending in `TOKEN`, `SECRET`, `PASSWORD`, `API_KEY` or `PRIVATE_KEY` are dropped. The provider key reaches OpenCode through its per-agent config file, which an agent shell can still read (see the v1 plan's non-goals).
+- Review runs delete the workspace `.ocr/config.json` (which holds the review provider token) once OCR finishes, and `.ocr/` is git-excluded.
+- Everything a run writes is redacted on write (`src/lib/redact.ts`): worker logs and raw process output, `events.ndjson`, `conversation.jsonl`, the agent record's `error`, and SSE payloads. Known credential shapes (GitHub tokens, Bearer/basic auth, `sk-` and Ollama keys, JWTs, PEM private keys, passwords in database URLs) are masked, as are the exact values of the API token, provider keys, the GitHub App key and each installation token. Redaction is per write, so a secret split across two raw output chunks can slip through.
 - Repository owner/name, branch names, and repository URLs are validated (`src/lib/validation.ts`) — branch names reject shell metacharacters, repo URLs are restricted to `https://github.com/...`.
 - Docker image runs as a non-root `node` user.
 - Graceful shutdown on `SIGTERM`/`SIGINT`.

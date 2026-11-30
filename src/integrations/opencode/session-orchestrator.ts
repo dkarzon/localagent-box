@@ -17,6 +17,7 @@ import {
   appendConversation,
   appendLog,
   appendLogBlock,
+  appendRawLog,
   EventWriter,
   getAgentDir,
   getEventsPath,
@@ -298,7 +299,7 @@ export async function runSessionOrchestrator(
   const sessionRunner = makeRunner({
     cwd: job.workspaceDir,
     agentDir,
-    onServerOutput: (chunk) => fs.appendFileSync(logPath, chunk),
+    onServerOutput: (chunk) => appendRawLog(logPath, chunk),
     onDebugLog: (line) => appendLog(logPath, line),
   });
 

@@ -1,4 +1,5 @@
 import type { ServerResponse } from 'http';
+import { redactDeep } from './redact';
 
 export function initSseResponse(res: ServerResponse): void {
   res.writeHead(200, {
@@ -19,7 +20,7 @@ export function writeSseEvent(
     res.write(`event: ${event}\n`);
   }
   res.write(`id: ${id}\n`);
-  res.write(`data: ${JSON.stringify(data)}\n\n`);
+  res.write(`data: ${JSON.stringify(redactDeep(data))}\n\n`);
 }
 
 export function parseSinceSeq(req: { headers: Record<string, string | string[] | undefined> }, url: URL): number {

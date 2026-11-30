@@ -16,6 +16,7 @@ import {
   getOcrLlmTimeoutSeconds,
   getOcrReviewConcurrency,
   writeOcrConfig,
+  removeOcrConfig,
   runOcrReview,
   runOcrSessionShow,
 } from '../../../integrations/open-code-review/runner';
@@ -501,6 +502,8 @@ export async function runReviewJob(ctx: WorkerContext): Promise<void> {
     appendLog(logPath, `OCR review failed: ${message}`);
     ocrFailed = true;
     ocrErrorMessage = message;
+  } finally {
+    removeOcrConfig(job.workspaceDir);
   }
 
   if (ocrFailed || !ocrResult) {

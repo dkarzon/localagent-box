@@ -3,6 +3,7 @@ import http from 'http';
 import path from 'path';
 import crypto from 'crypto';
 import { getServerEnv } from './config/env';
+import { registerAppSecrets } from './lib/register-app-secrets';
 import { sendJson, parseUrl, MIME_TYPES } from './lib/http';
 import { handleRouteError } from './lib/error-handler';
 import { isDefaultApiToken } from './lib/auth';
@@ -64,6 +65,7 @@ function createContext(env: ReturnType<typeof getServerEnv>): ServerContext {
   const repoManager = createRepoService({ reposStore, githubApp, gitService });
 
   const config = bootstrapConfig(configRepository, env);
+  registerAppSecrets(env, config);
 
   const agentManager = createAgentService({
     dataDir: env.dataDir,

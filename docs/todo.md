@@ -180,3 +180,50 @@ opening the workspace: what each turn changed, what the agent said, and the chec
   rather than a fixture.
 - Assumptions: the escalation is written once at completion (the status is not known before then), and `outputTail`
   uses the same 4000-char cap as the other fields.
+
+# v1 Phase 2 — item 2.1: token out of the remote URL and the agent's environment
+
+## Steps
+
+1. `git-service.ts`: `buildPlainCloneUrl` and `buildGitAuthArgs(token)` (a github.com-scoped
+   `http.extraheader`, passed with `-c` only). Clone, fetch, ls-remote and push put these arguments first;
+   `fetchAndCheckoutBranch`, `remoteBranchExists` and `ensureRemoteRef` take a `token`, and `pushBranch` takes
+   `{ token }` and no longer runs `git remote set-url`.
+2. Every git spawn goes through `runGit`, whose `gitEnv()` adds `GIT_CONFIG_NOSYSTEM=1`.
+3. Removed `buildAuthenticatedCloneUrl`, the unused `resolveAuthenticatedCloneUrl`, and the now-unused `repo`
+   argument of `finalizeGitChanges`. Callers fetch the token from `githubApp.getInstallationToken`
+   (`prepareWorkspace`, `loadCheckConfig`).
+4. `buildAgentProcessEnv` scrubs the `opencode serve` environment.
+5. Review: `.ocr/` is added to `.git/info/exclude` and `.ocr/config.json` is removed in a `finally` after OCR.
+
+## Review
+
+- `git-credentials.test.ts` (real bare origin) checks that `.git/config` has no token, base64 header or
+  extraheader after clone, ls-remote, fetch/checkout and push.
+- `git-service.test.ts` checks that clone, fetch, `ensureRemoteRef` fetch and push start with the auth args, and
+  that the clone URL is plain.
+- `session-runner.test.ts` covers `buildAgentProcessEnv`.
+- Assumption: the token is still visible in the host process list while a git command runs (command-line `-c`),
+  as the brief accepts.
+
+# v1 Phase 2 — item 2.2: redact on write
+
+## Steps
+
+1. `src/lib/redact.ts`: `redactText`, `redactDeep` and `registerSecret` with the brief's patterns. `gh*_`,
+   `github_pat_`, `sk-` and JWT matches must start at a word boundary, so `disk-cleanup-…` is not masked.
+2. Choke points: `appendLog`, `appendLogBlock`, new `appendRawLog` (OpenCode serve output), `EventWriter.write`,
+   `appendConversation`, `updateAgentRecord` / `repository.update` (`error`), the worker crash path in
+   `agent-worker.ts`, `worker-spawner.ts` `pumpStream`, and `writeSseEvent`.
+3. `registerAppSecrets(env, config)` runs at server and worker start (API token unless default, provider keys,
+   GitHub App private key); `requestInstallationToken` registers each new token.
+4. `githubApp.redactSecrets` delegates to `redactText`.
+
+## Review
+
+- `redact.test.ts`: a positive and a near-miss negative for every pattern, registered secrets, and `redactDeep`.
+- `agent-state-writer.test.ts`: an `EventWriter` round trip with a `ghs_…` token, log appends, and the record
+  `error`.
+- `npm test`: 918 tests, 882 pass. The 36 failures (workspace-bootstrap, environment-*, dep-cache,
+  review-run-flow) fail the same way on the untouched tree on Windows because of path separators.
+- Known limit: redaction runs on each write, so a secret split across two raw output chunks is not caught.

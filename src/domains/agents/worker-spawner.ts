@@ -3,6 +3,7 @@ import path from 'path';
 import { spawn } from 'child_process';
 import type { ChildProcess } from 'child_process';
 import { getLogger } from '../../lib/logger';
+import { redactText } from '../../lib/redact';
 import { CodedError, type Agent, type AgentJob, type Repo, type SpawnFn } from '../../types';
 import type { AgentRepository } from './agent.repository';
 import { getAgentMode } from './agent.types';
@@ -93,7 +94,7 @@ export function createWorkerSpawner(options: {
 
   function pumpStream(stream: NodeJS.ReadableStream | null | undefined, logPath: string): void {
     stream?.on('data', (chunk: Buffer) => {
-      fsImpl.appendFileSync(logPath, chunk);
+      fsImpl.appendFileSync(logPath, redactText(chunk.toString('utf8')), 'utf8');
     });
   }
 

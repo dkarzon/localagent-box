@@ -160,7 +160,6 @@ function createTestContext(options?: {
       gitUserConfigured: false,
     }),
     getInstallationToken: async () => 'test-token',
-    buildAuthenticatedCloneUrl: () => '',
     createPullRequest: async (_config, input) => {
       options?.onCreatePullRequest?.();
       options?.capturePullRequest?.({ title: input.title, body: input.body ?? '' });

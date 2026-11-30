@@ -404,6 +404,7 @@ describe('checkoutJobBranch', () => {
         fetchAndCheckoutBranch: async (
           _dir: string,
           branch: string,
+          _token: string,
           options?: { shallow?: boolean },
         ) => {
           fetched.push({ branch, shallow: options?.shallow });
@@ -422,7 +423,7 @@ describe('checkoutJobBranch', () => {
       const result = await checkoutJobBranch(
         stub.gitService,
         { workspaceDir: '/ws', baseBranch: 'main', agentBranch: 'main' },
-        { shallow: true, logPath },
+        { shallow: true, logPath, token: 'tok' },
       );
       assert.equal(result, 'cloned');
       assert.deepEqual(stub.created, []);
@@ -440,7 +441,7 @@ describe('checkoutJobBranch', () => {
       const result = await checkoutJobBranch(
         stub.gitService,
         { workspaceDir: '/ws', baseBranch: 'main', agentBranch: 'feature/project' },
-        { shallow: true, logPath },
+        { shallow: true, logPath, token: 'tok' },
       );
       assert.equal(result, 'fetched');
       assert.deepEqual(stub.created, []);
@@ -457,7 +458,7 @@ describe('checkoutJobBranch', () => {
       const result = await checkoutJobBranch(
         stub.gitService,
         { workspaceDir: '/ws', baseBranch: 'main', agentBranch: 'feature/project' },
-        { shallow: true, logPath },
+        { shallow: true, logPath, token: 'tok' },
       );
       assert.equal(result, 'created');
       assert.deepEqual(stub.created, ['feature/project']);

@@ -108,6 +108,30 @@ export function toSessionStatusMap(
  * Per-agent `opencode.json` dir. Sits at `$XDG_CONFIG_HOME/opencode` so OpenCode finds it
  * via its default config location as well as `OPENCODE_CONFIG_DIR` (undocumented in v2).
  */
+const AGENT_ENV_DROP_EXACT = new Set(['API_TOKEN', 'OLLAMA_CLOUD_API_KEY', 'OPENAI_COMPATIBLE_API_KEY']);
+const AGENT_ENV_DROP_PATTERN = /(TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE_KEY)$/i;
+
+/**
+ * Environment for `opencode serve`, whose shell tool the agent drives. Drops
+ * host credentials (API token, GitHub App settings, provider keys and anything
+ * named like a secret). The provider key reaches OpenCode through its config
+ * file, and `OPENCODE_PASSWORD` is set explicitly by the caller.
+ */
+export function buildAgentProcessEnv(processEnv: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(processEnv)) {
+    if (
+      AGENT_ENV_DROP_EXACT.has(key) ||
+      key.startsWith('GITHUB_APP_') ||
+      AGENT_ENV_DROP_PATTERN.test(key)
+    ) {
+      continue;
+    }
+    env[key] = value;
+  }
+  return env;
+}
+
 export function getAgentOpenCodeConfigDir(agentDir: string): string {
   return path.join(agentDir, 'xdg', 'config', 'opencode');
 }
@@ -284,7 +308,7 @@ export function createOpenCodeSessionRunner(
     const resolvedPort = await resolvePort();
     baseUrl = `http://127.0.0.1:${resolvedPort}`;
     const serveArgs = ['serve', '--hostname', '127.0.0.1', '--port', String(resolvedPort)];
-    const serverEnv = { ...process.env, ...isolationEnv, OPENCODE_PASSWORD: password };
+    const serverEnv = { ...buildAgentProcessEnv(process.env), ...isolationEnv, OPENCODE_PASSWORD: password };
 
     for (const [key, value] of Object.entries(isolationEnv)) {
       debugLog(

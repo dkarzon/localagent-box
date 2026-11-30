@@ -1,6 +1,7 @@
 import fs from 'fs';
 import { createJsonStore } from '../../lib/json-store';
 import { getLogger } from '../../lib/logger';
+import { redactText } from '../../lib/redact';
 import { registerProcessHandlers } from '../../lib/process-handlers';
 import { runChildCleanups } from '../../lib/child-cleanup';
 import { BATCH_ACTIVE_STATUSES } from '../../domains/agents/agent.types';
@@ -79,7 +80,7 @@ async function main(): Promise<void> {
         ...agents[index],
         status: 'failed',
         finishedAt: new Date().toISOString(),
-        error: message,
+        error: redactText(message),
         pushed: false,
       };
       const review = agents[index].review;

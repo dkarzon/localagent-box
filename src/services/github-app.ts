@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import type { GitHubPullRequestResponse } from '../lib/agent-pull-request';
 import type { AppConfig } from '../types';
+import { redactText, registerSecret } from '../lib/redact';
 
 const GITHUB_API = 'https://api.github.com';
 const GITHUB_HEADERS = {
@@ -227,7 +228,6 @@ export interface GithubAppService {
   assertConfigured: (config: AppConfig) => void;
   getCredentialSummary: (config: AppConfig) => GithubCredentialSummary;
   getInstallationToken: (config: AppConfig, forceRefresh?: boolean) => Promise<string>;
-  buildAuthenticatedCloneUrl: (owner: string, name: string, token: string) => string;
   fetchRepositoryBranches: (config: AppConfig, owner: string, name: string) => Promise<string[]>;
   createPullRequest: (config: AppConfig, input: CreatePullRequestInput) => Promise<GitHubPullRequestResponse>;
   getPullRequest: (
@@ -397,6 +397,7 @@ export function createGithubAppService(options: { fetchImpl?: typeof fetch } = {
       throw new Error('GitHub API did not return an installation token');
     }
 
+    registerSecret(body.token);
     cachedToken = {
       token: body.token,
       expiresAt: new Date(body.expires_at).getTime(),
@@ -415,10 +416,6 @@ export function createGithubAppService(options: { fetchImpl?: typeof fetch } = {
     }
 
     return requestInstallationToken(config);
-  }
-
-  function buildAuthenticatedCloneUrl(owner: string, name: string, token: string): string {
-    return `https://x-access-token:${encodeURIComponent(token)}@github.com/${owner}/${name}.git`;
   }
 
   async function githubAppJwtRequest<T>(config: AppConfig, path: string): Promise<T> {
@@ -1009,14 +1006,13 @@ export function createGithubAppService(options: { fetchImpl?: typeof fetch } = {
     if (!text) {
       return text;
     }
-    return String(text).replace(/x-access-token:[^@\s]+@/g, 'x-access-token:***@');
+    return redactText(String(text));
   }
 
   return {
     assertConfigured,
     getCredentialSummary,
     getInstallationToken,
-    buildAuthenticatedCloneUrl,
     fetchRepositoryBranches,
     createPullRequest,
     getPullRequest,

@@ -53,20 +53,20 @@ export async function initCodegraph(
 export async function checkoutJobBranch(
   gitService: Pick<GitService, 'remoteBranchExists' | 'fetchAndCheckoutBranch' | 'createBranch'>,
   job: Pick<AgentJob, 'workspaceDir' | 'baseBranch' | 'agentBranch'>,
-  options: { shallow: boolean; logPath: string },
+  options: { shallow: boolean; logPath: string; token: string },
 ): Promise<'cloned' | 'fetched' | 'created'> {
   const { workspaceDir, baseBranch, agentBranch } = job;
-  const { shallow, logPath } = options;
+  const { shallow, logPath, token } = options;
 
   if (agentBranch === baseBranch) {
     appendLog(logPath, `Checked out existing branch ${agentBranch}`);
     return 'cloned';
   }
 
-  const exists = await gitService.remoteBranchExists(workspaceDir, agentBranch);
+  const exists = await gitService.remoteBranchExists(workspaceDir, agentBranch, token);
   if (exists) {
     appendLog(logPath, `Fetching and checking out ${agentBranch}…`);
-    await gitService.fetchAndCheckoutBranch(workspaceDir, agentBranch, { shallow });
+    await gitService.fetchAndCheckoutBranch(workspaceDir, agentBranch, token, { shallow });
     appendLog(logPath, `Checked out existing branch ${agentBranch}`);
     return 'fetched';
   }
@@ -112,7 +112,11 @@ export async function prepareWorkspace(ctx: WorkerContext): Promise<void> {
   ctx.repo = cloneResult.repo;
   appendLog(logPath, `Cloned ${ctx.repo.owner}/${ctx.repo.name} @ ${cloneResult.branch}`);
 
-  await checkoutJobBranch(gitService, job, { shallow: !isReview, logPath });
+  await checkoutJobBranch(gitService, job, {
+    shallow: !isReview,
+    logPath,
+    token: await githubApp.getInstallationToken(config),
+  });
 
   // Remember where this run started so finalizeGitChanges can detect commits
   // the agent made itself (e.g. `git commit` via its shell tool).
@@ -244,7 +248,6 @@ export async function finalizeGitChanges({
   gitService,
   githubApp,
   config,
-  repo,
   job,
   logPath,
   allowCommit,
@@ -252,7 +255,6 @@ export async function finalizeGitChanges({
   gitService: GitService;
   githubApp: GithubAppService;
   config: AppConfig;
-  repo: Repo;
   job: AgentJob;
   logPath: string;
   allowCommit: boolean;
@@ -296,11 +298,7 @@ export async function finalizeGitChanges({
   if (job.push) {
     appendLog(logPath, `Pushing branch ${job.agentBranch} to origin…`);
     const token = await githubApp.getInstallationToken(config, true);
-    await gitService.pushBranch(job.workspaceDir, job.agentBranch, {
-      owner: repo.owner,
-      name: repo.name,
-      token,
-    });
+    await gitService.pushBranch(job.workspaceDir, job.agentBranch, { token });
     pushed = true;
     appendLog(logPath, 'Push completed');
   } else {

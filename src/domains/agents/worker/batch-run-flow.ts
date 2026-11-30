@@ -135,12 +135,22 @@ export function logOpenCodeRunContext(
  * `--single-branch`, so the base branch ref is fetched first.
  */
 async function loadCheckConfig(ctx: WorkerContext): Promise<CheckConfigLoad> {
-  const { job, logPath, gitService } = ctx;
+  const { job, logPath, gitService, githubApp, config } = ctx;
   if (!job.checksBaseBranch) {
     return { config: null };
   }
 
-  const ref = await gitService.ensureRemoteRef(job.workspaceDir, job.checksBaseBranch);
+  let ref: Awaited<ReturnType<typeof gitService.ensureRemoteRef>>;
+  try {
+    const token = await githubApp.getInstallationToken(config);
+    ref = await gitService.ensureRemoteRef(job.workspaceDir, job.checksBaseBranch, token);
+  } catch (err) {
+    ref = {
+      available: false,
+      fetched: false,
+      message: githubApp.redactSecrets(err instanceof Error ? err.message : String(err)) || undefined,
+    };
+  }
   if (!ref.available) {
     appendLog(
       logPath,
@@ -446,7 +456,6 @@ export async function runBatchJob(ctx: WorkerContext, deps: BatchRunDeps = {}): 
         gitService,
         githubApp,
         config,
-        repo,
         job,
         logPath,
         allowCommit: shouldCommit,

@@ -7,6 +7,7 @@ import { describe, it } from 'node:test';
 import type { SpawnFn } from '../../types';
 import {
   assertOpencodeBinIsNotDirectory,
+  buildAgentProcessEnv,
   buildBasicAuthHeader,
   createOpenCodeSessionRunner,
   getAgentOpenCodeConfigDir,
@@ -14,6 +15,38 @@ import {
   isSessionIdle,
   toSessionStatusMap,
 } from './session-runner';
+
+describe('buildAgentProcessEnv', () => {
+  it('drops host credentials and keeps ordinary variables', () => {
+    const env = buildAgentProcessEnv({
+      PATH: '/usr/bin',
+      HOME: '/home/app',
+      NODE_ENV: 'production',
+      OPENCODE_MODEL: 'llama3.2',
+      API_TOKEN: 'secret',
+      GITHUB_APP_ID: '123',
+      GITHUB_APP_INSTALLATION_ID: '456',
+      GITHUB_APP_PRIVATE_KEY: '-----BEGIN',
+      GITHUB_APP_PRIVATE_KEY_PATH: '/keys/app.pem',
+      OLLAMA_CLOUD_API_KEY: 'k1',
+      OPENAI_COMPATIBLE_API_KEY: 'k2',
+      NPM_TOKEN: 'npm',
+      AWS_SECRET: 'aws',
+      DB_PASSWORD: 'pw',
+      SOME_PRIVATE_KEY: 'pk',
+      ANTHROPIC_API_KEY: 'sk',
+      OPENCODE_PASSWORD: 'inherited',
+      TOKENIZER_PATH: '/tok',
+    });
+    assert.deepEqual(env, {
+      PATH: '/usr/bin',
+      HOME: '/home/app',
+      NODE_ENV: 'production',
+      OPENCODE_MODEL: 'llama3.2',
+      TOKENIZER_PATH: '/tok',
+    });
+  });
+});
 
 describe('isSessionIdle', () => {
   it('treats missing session entry as idle', () => {

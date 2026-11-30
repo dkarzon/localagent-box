@@ -7,7 +7,7 @@ import { afterEach, describe, it } from 'node:test';
 import { createGitService } from '../../../services/git-service';
 import { excludeWorkspaceInfrastructureFromGit } from '../../../services/opencode-config';
 import type { GithubAppService } from '../../../services/github-app';
-import type { AgentJob, AppConfig, Repo } from '../../../types';
+import type { AgentJob, AppConfig } from '../../../types';
 import { detectWorkspaceChanges, finalizeGitChanges } from './workspace-setup';
 
 const roots: string[] = [];
@@ -34,7 +34,6 @@ function setup() {
   git(workspaceDir, 'push', '-u', 'origin', 'feature');
 
   const githubApp = {
-    buildAuthenticatedCloneUrl: () => origin,
     getInstallationToken: async () => 'token',
     redactSecrets: (text: string) => text,
   } as unknown as GithubAppService;
@@ -64,7 +63,6 @@ function setup() {
       gitService,
       githubApp,
       config: {} as AppConfig,
-      repo: { owner: 'acme', name: 'demo' } as Repo,
       job,
       logPath,
       allowCommit: true,
