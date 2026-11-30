@@ -13,7 +13,7 @@ This document lists what we changed and further options to tighten prompt → im
 | **Completion signal** | Batch ended when OpenCode went `busy` → `idle`, not when work landed in git |
 | **Instruction conflict** | `AGENTS.md` encouraged “plan first” and `docs/todo.md` before edits |
 | **Weak batch framing** | Prompt context did not say idle without file changes fails the run |
-| **Model / tool issues** | Gemma thinking mode, missing bash `description`, tool schema failures → prose-only replies (see `docs/lessons.md`) |
+| **Model / tool issues** | Gemma thinking mode, missing bash `description`, tool schema failures → prose-only replies (recurring ones surface in the Lessons view, v1 plan 4.4) |
 
 ## Implemented in DKA-229
 
@@ -69,5 +69,5 @@ This document lists what we changed and further options to tighten prompt → im
 
 ## Related docs
 
-- `docs/lessons.md` — Gemma, bash schema, SSE idle race
+- [v1 plan](./plans/v1.plan.md) 4.4 — Lessons view: recurring run mistakes from retrospectives
 - `README.md` — batch = one-shot API default

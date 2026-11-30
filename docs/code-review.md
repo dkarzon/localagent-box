@@ -225,7 +225,7 @@ OCR LLM URL, token, and model are derived from server config at runtime (`OCR_LL
 Install OCR alongside OpenCode:
 
 ```bash
-npm install -g @alibaba-group/open-code-review@v1.9.6
+npm install -g @alibaba-group/open-code-review@v1.13.10
 ```
 
 Match the version pinned in the [Dockerfile](../Dockerfile). Ensure `ocr` is on `PATH` (or set `OCR_BIN`).

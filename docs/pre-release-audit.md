@@ -65,7 +65,7 @@ Original problem statement, kept for context: README used to end with an uncheck
 
 | Path | Issue | Status |
 |------|--------|--------|
-| `.opencode/opencode.json` | References `@tarquinen/opencode-dcp@latest` and `.agents/skills` — author-specific dev config | Open |
+| `.opencode/opencode.json` | Referenced `@tarquinen/opencode-dcp@latest` and the skills directory — author-specific dev config | **Done** (plugin and skills entries removed) |
 | `.localagent-box/loop-plan.md` | Internal planning note | **Done** (removed) |
 | `client/src/pages/RepositoriesPage.tsx` | Placeholder `dkarzon` | **Done** (now `your-org`) |
 | `client/src/pages/AgentSessionsPage.tsx` | Example `dkarzon/localagent-box` | **Done** (now `your-org/your-repo`) |
@@ -189,9 +189,9 @@ README's local-dev prerequisites now pin `opencode-ai@v1.18.18`, matching the Do
 
 ---
 
-### 15. `.agents/skills/ponytail-*` in the repo — Open
+### 15. Ponytail agent skills in the repo — Done
 
-Six ponytail skills under `.agents/skills/` plus references in `.opencode/opencode.json`. These are **internal agent tooling**, not product features.
+Six ponytail skills used to live in the repo, referenced from `.opencode/opencode.json`. They were **internal agent tooling**, not product features. The skills directory is gone and the `skills.paths` entry was removed from `.opencode/opencode.json` (v1 7.3).
 
 **Why it matters:** OSS visitors may think they need ponytail to run the project.
 
@@ -234,7 +234,7 @@ Worth calling out so the public narrative stays balanced:
 
 ## Suggested pre-release order
 
-1. Add **`SECURITY.md`** (done), GitHub App setup guide (done); remove remaining dev artifacts (`.opencode/opencode.json` still open) — personal placeholders in client pages fixed. (`LICENSE` done.)
+1. Add **`SECURITY.md`** (done), GitHub App setup guide (done); remove remaining dev artifacts (`.opencode/opencode.json` done) — personal placeholders in client pages fixed. (`LICENSE` done.)
 2. Decide and document the **auth/threat model** (done via `SECURITY.md`); align Docker with production token requirements (still open — Docker doesn't set `NODE_ENV=production`).
 3. Clean **README** — done (internal checklist removed; Security, Architecture, GitHub App, and Troubleshooting sections added).
 4. Add **CI test job** (still open); `docs/README.md` index for remaining plan files — done.

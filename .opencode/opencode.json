@@ -1,8 +1,4 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": [
-  ],
-  "skills": {
-    "paths": ["./.agents/skills"]
-  }
+  "plugins": []
 }

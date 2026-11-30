@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
-import { createWebhookSender } from '../../lib/webhook';
+import { createWebhookSender, sendWebhookWithRetry } from '../../lib/webhook';
 import {
   buildDefaultPullRequestBody,
   buildDefaultPullRequestTitle,
@@ -161,7 +161,7 @@ export function createAgentService(options: {
   const githubApp = options.githubApp;
   const gitService = options.gitService;
   const ollamaChat = options.ollamaChat;
-  const { sendWebhook: postWebhook } = options.webhookSender || createWebhookSender();
+  const webhookSender = options.webhookSender || createWebhookSender();
   const workspaceRoot = options.workspaceRoot;
   const maxConcurrent = parsePositiveInt(options.maxConcurrent, 3);
   const agentTimeoutMs = parsePositiveInt(options.agentTimeoutMs, 3600000);
@@ -223,7 +223,8 @@ export function createAgentService(options: {
       return;
     }
 
-    postWebhook(webhookUrl, {
+    // Retries and logs `webhook.failed` itself; the catch is only for the unexpected.
+    sendWebhookWithRetry(webhookSender, webhookUrl, {
       event,
       agent,
       timestamp: new Date().toISOString(),

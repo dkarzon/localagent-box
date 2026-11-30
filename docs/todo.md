@@ -227,3 +227,24 @@ opening the workspace: what each turn changed, what the agent said, and the chec
 - `npm test`: 918 tests, 882 pass. The 36 failures (workspace-bootstrap, environment-*, dep-cache,
   review-run-flow) fail the same way on the untouched tree on Windows because of path separators.
 - Known limit: redaction runs on each write, so a secret split across two raw output chunks is not caught.
+
+# v1 Phase 7 — items 7.1 webhook retries and 7.3 docs cleanup
+
+## Steps
+
+1. 7.1: `sendWebhookWithRetry` in `lib/webhook.ts`. Network errors, timeouts, 429 and 5xx are retried up to 3
+   tries with a 1 s then 2 s wait. Other 4xx are not retried, and neither is a bad URL (`WebhookUrlError`).
+   It never rejects; a final failure logs `webhook.failed` with `attempts` and `statusCode` or `error`.
+   `sendAgentWebhook` uses it.
+2. 7.3: lessons links in `one-shot-batch-options.md` now point at the v1 Lessons view; the `skills` entry is
+   removed from `.opencode/opencode.json` and `pre-release-audit.md` says so; `code-review.md` pins OCR
+   `v1.13.10` as in the Dockerfile; `.npm-node/npm.cmd` and `docs/pr-review-output.json` removed, and
+   `.npm-node/` is git-ignored.
+
+## Review
+
+- `webhook.test.ts`: 500, 500, 200 → 3 calls with 1000/2000 ms waits; 400 → 1 call; 429 retried; timeout ×3 →
+  one warning; retryable statuses exhausted → warning with the status; bad URL → 1 call.
+- Existing per-repo webhook tests in `agent.service.test.ts` still pass (first try is sent synchronously).
+- The 7.3 done-when grep returns only the plan's own brief.
+- `npm test`: 924 tests, 888 pass. The same 36 Windows path failures as before.
